@@ -31,6 +31,35 @@ type WhatsAppMessage = {
   text?: { body?: string };
 };
 
+type WhatsAppStatusError = {
+  code?: number | string;
+  title?: string;
+  message?: string;
+  error_data?: { details?: string };
+  href?: string;
+};
+
+type WhatsAppMessageStatus = {
+  id?: string;
+  recipient_id?: string;
+  status?: string;
+  timestamp?: string;
+  errors?: WhatsAppStatusError[];
+};
+
+type WhatsAppWebhookBody = {
+  object?: string;
+  entry?: Array<{
+    changes?: Array<{
+      field?: string;
+      value?: {
+        messages?: WhatsAppMessage[];
+        statuses?: WhatsAppMessageStatus[];
+      };
+    }>;
+  }>;
+};
+
 function safeEqual(a: string, b: string): boolean {
   const aBuffer = Buffer.from(a);
   const bBuffer = Buffer.from(b);
@@ -96,18 +125,7 @@ app.post("/webhook/whatsapp", (req: Request, res: Response) => {
   res.sendStatus(200);
 
   try {
-    const body = req.body as {
-      object?: string;
-      entry?: Array<{
-        changes?: Array<{
-          field?: string;
-          value?: {
-            messages?: WhatsAppMessage[];
-            statuses?: Array<{ id?: string; status?: string; timestamp?: string }>;
-          };
-        }>;
-      }>;
-    };
+    const body = req.body as WhatsAppWebhookBody;
 
     if (body.object !== "whatsapp_business_account") return;
 
@@ -132,9 +150,20 @@ app.post("/webhook/whatsapp", (req: Request, res: Response) => {
         }
 
         for (const status of change.value?.statuses ?? []) {
-          console.log("WhatsApp message status update:", {
+          // Meta status callbacks describe messages sent by this business account.
+          // Keep them distinct from the inbound customer messages logged above.
+          console.log("WhatsApp outbound message status update:", {
             messageId: status.id ?? "unknown",
+            recipientId: status.recipient_id ?? "unknown",
             status: status.status ?? "unknown",
+            timestamp: status.timestamp ?? "unknown",
+            errors: (status.errors ?? []).map((error) => ({
+              code: error.code,
+              title: error.title,
+              message: error.message,
+              error_data: { details: error.error_data?.details },
+              href: error.href,
+            })),
           });
         }
       }
